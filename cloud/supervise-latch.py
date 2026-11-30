@@ -7,6 +7,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 
@@ -44,12 +45,26 @@ def update(program: Path, state: Path, tag: str | None = None) -> dict | None:
         text=True,
         start_new_session=True,
     )
-    try:
-        stdout, _stderr = updating.communicate(timeout=UPDATE_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        say("update exceeded 900 seconds; keeping the installed server")
-        os.killpg(updating.pid, signal.SIGTERM)
-        stdout, _stderr = updating.communicate()
+    deadline = time.monotonic() + UPDATE_TIMEOUT
+    while True:
+        try:
+            stdout, _stderr = updating.communicate(timeout=0.1)
+            break
+        except subprocess.TimeoutExpired:
+            if not stopping and time.monotonic() < deadline:
+                continue
+            if not stopping:
+                say("update exceeded 900 seconds; keeping the installed server")
+            try:
+                os.killpg(updating.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                stdout, _stderr = updating.communicate(timeout=STOP_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                os.killpg(updating.pid, signal.SIGKILL)
+                stdout, _stderr = updating.communicate()
+            break
     returncode = updating.returncode
     updating = None
     if returncode != 0:
@@ -83,7 +98,6 @@ def periodic_update() -> str:
     atomic_copy(stage_program, PROGRAM)
     promoted = update(PROGRAM, STATE, tag)
     if promoted and promoted.get("updated") is True:
-        previous.unlink(missing_ok=True)
         say(f"promoted {tag}; restarting the server")
         return "promoted"
 
@@ -122,8 +136,12 @@ def run() -> int:
                         try:
                             server.wait(timeout=STOP_TIMEOUT)
                         except subprocess.TimeoutExpired:
-                            say("promoted release is ready, but the prior server is still running")
+                            previous = STAGE / "previous-latch"
+                            atomic_copy(previous, PROGRAM)
+                            previous.unlink(missing_ok=True)
+                            say("prior server is still running; restored the prior binary")
                             continue
+                    (STAGE / "previous-latch").unlink(missing_ok=True)
                     break
                 if result == "restored" and server.poll() is not None:
                     break

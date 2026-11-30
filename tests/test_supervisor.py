@@ -67,6 +67,11 @@ case "$action" in
                     sleep 1
                     printf '{{"updated":false}}\\n'
                     ;;
+                stuck_update)
+                    trap '' TERM
+                    sleep 1
+                    printf '{{"updated":false}}\\n'
+                    ;;
                 successful|promotion_failed|stubborn)
                     cp "$NEXT_LATCH" "$0.next"
                     chmod 755 "$0.next"
@@ -176,18 +181,26 @@ esac
         try:
             lines = self._wait_for("ignored TERM")
             errors = [process.stderr.readline(), process.stderr.readline()]
-            self.assertIn("still running", "".join(errors))
+            self.assertIn("restored the prior binary", "".join(errors))
             self.assertIsNone(process.poll())
             self.assertEqual(
                 [line.split()[1] for line in lines if line.startswith("serve")],
                 ["v1"],
             )
+            self.assertIn("serve v1", self.live.read_text())
         finally:
             self._stop(process)
 
     def test_shutdown_interrupts_an_update(self) -> None:
         process = self._start("slow")
         self._wait_for("stage slow")
+        started = time.monotonic()
+        self._stop(process)
+        self.assertLess(time.monotonic() - started, 0.5)
+
+    def test_shutdown_reaps_an_update_that_ignores_term(self) -> None:
+        process = self._start("stuck_update")
+        self._wait_for("stage stuck_update")
         started = time.monotonic()
         self._stop(process)
         self.assertLess(time.monotonic() - started, 0.5)
