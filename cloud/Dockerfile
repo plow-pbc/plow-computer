@@ -19,6 +19,7 @@ RUN --mount=type=tmpfs,target=/etc/apparmor.d \
     chown -R latch:latch /opt/latch /home/latch
 
 COPY --chmod=755 cloud/boot.sh /usr/local/bin/plow-host
+COPY --chmod=755 cloud/supervise-latch.py /usr/local/bin/plow-host-supervisor
 COPY --chmod=755 cloud/probe.sh /usr/local/bin/plow-host-probe
 ENV HOME=/home/latch
 ENV PATH=/opt/latch/bin:$PATH
