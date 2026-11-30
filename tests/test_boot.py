@@ -55,11 +55,16 @@ case "$1" in
         ;;
     plugins) exit 1 ;;
     serve)
-        [ "$2" = --foreground ] && [ "$3" = --headless-browsers ]
-        printf 'serving as latch with proxy\\n'
-        printf 'serving with proxy: %s\\n' "$PLOW_API_BASE"
+        exit 99
         ;;
 esac
+''',
+                    "plow-host-supervisor": '''#!/bin/sh
+set -eu
+[ "$SIMULATED_UID" = 10000 ]
+[ "$HOME" = /home/latch ]
+[ "$PLOW_API_BASE" = https://boot-smoke.invalid ]
+printf 'supervising latch with proxy: %s\\n' "$PLOW_API_BASE"
 ''',
                 }.items():
                     program = root / name
@@ -90,5 +95,4 @@ esac
                     install_exit == "1",
                 )
                 self.assertIn("logged in through proxy", result.stdout)
-                self.assertIn("serving with proxy: https://boot-smoke.invalid", result.stdout)
-                self.assertIn("serving as latch with proxy", result.stdout)
+                self.assertIn("supervising latch with proxy: https://boot-smoke.invalid", result.stdout)

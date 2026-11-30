@@ -14,4 +14,4 @@ printf 'proxied\n' > "$token"
 latch login --name cloud --token-file "$token"
 rm "$token"
 latch plugins enable google || true
-exec latch serve --foreground --headless-browsers
+exec plow-host-supervisor

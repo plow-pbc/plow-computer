@@ -11,6 +11,11 @@ checksums and installs its pinned helpers and only the browser engines already
 present. Unchanged Camoufox/gog pins are reused; changed pins are downloaded.
 The update attempt is capped at 15 minutes to allow an engine download. On
 failure, boot logs the error and starts serving with the installed Latch.
+While the host runs, its supervisor runs the same update hourly. An unchanged
+or failed update leaves the server process alone. A successful update stops the
+foreground server as part of installation, and the supervisor relaunches it
+from the newly installed binary. A nonempty `LATCH_VERSION` pin disables
+periodic updates.
 
 Latch lives in `/opt/latch/bin`, owned by `latch` and first on serve's PATH.
 `/usr/local/bin/latch` links to it, so non-login SSH and the host rebuild's stop
@@ -37,9 +42,10 @@ the VM starts the image command as root, and sets `HOME=/home/latch`.
 After the update attempt on each boot, Latch logs in as `cloud` using a mode-600
 temporary file containing only `proxied`. Latch saves that placeholder and the temporary file is removed.
 Boot exports `PLOW_API_BASE` to login and foreground serving, enables Google
-through Latch's offline setup path, then execs `latch serve --foreground
---headless-browsers` as PID 1. Google setup failure is tolerated; after connecting
-Google, reboot the host to enable it.
+through Latch's offline setup path, then execs the PID 1 supervisor. The
+supervisor runs `latch serve --foreground --headless-browsers` as its child and
+forwards shutdown signals to it. Google setup failure is tolerated; after
+connecting Google, reboot the host to enable it.
 
 ## Build and test
 
