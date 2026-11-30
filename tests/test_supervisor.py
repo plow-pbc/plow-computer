@@ -1,5 +1,6 @@
 """The cloud host updates Latch without sacrificing its running server."""
 
+import importlib.util
 import os
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 
 SUPERVISOR = Path(__file__).resolve().parents[1] / "cloud/supervise-latch.py"
@@ -204,3 +206,32 @@ esac
         started = time.monotonic()
         self._stop(process)
         self.assertLess(time.monotonic() - started, 0.5)
+
+    def test_updater_exiting_during_escalation_does_not_crash(self) -> None:
+        spec = importlib.util.spec_from_file_location("supervisor", SUPERVISOR)
+        supervisor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(supervisor)
+
+        class ExitingUpdate:
+            pid = 123
+            returncode = -15
+
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+                self.calls += 1
+                if self.calls < 3:
+                    raise subprocess.TimeoutExpired("latch update", timeout)
+                return "", ""
+
+        supervisor.stopping = True
+        with (
+            patch.object(supervisor.subprocess, "Popen", return_value=ExitingUpdate()),
+            patch.object(
+                supervisor.os,
+                "killpg",
+                side_effect=(None, ProcessLookupError),
+            ),
+        ):
+            self.assertIsNone(supervisor.update(Path("latch"), Path("state")))

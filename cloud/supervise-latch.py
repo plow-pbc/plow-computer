@@ -62,7 +62,10 @@ def update(program: Path, state: Path, tag: str | None = None) -> dict | None:
             try:
                 stdout, _stderr = updating.communicate(timeout=STOP_TIMEOUT)
             except subprocess.TimeoutExpired:
-                os.killpg(updating.pid, signal.SIGKILL)
+                try:
+                    os.killpg(updating.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 stdout, _stderr = updating.communicate()
             break
     returncode = updating.returncode
