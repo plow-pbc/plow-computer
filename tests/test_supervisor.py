@@ -55,7 +55,7 @@ esac
         )
         path.chmod(0o755)
 
-    def _start(self, scenario: str) -> subprocess.Popen[str]:
+    def _start(self, scenario: str, version: str = "") -> subprocess.Popen[str]:
         return subprocess.Popen(
             [sys.executable, str(SUPERVISOR)],
             env={
@@ -65,6 +65,7 @@ esac
                 "SERVER_PID": str(self.server_pid),
                 "NEXT_LATCH": str(self.next_latch),
                 "SCENARIO": scenario,
+                "LATCH_VERSION": version,
                 "LATCH_UPDATE_INTERVAL_SECONDS": "0.05",
             },
             stderr=subprocess.PIPE,
@@ -107,3 +108,14 @@ esac
         finally:
             errors = self._stop(process)
         self.assertIn("update failed with exit 7", errors)
+
+    def test_pinned_release_skips_periodic_updates(self) -> None:
+        process = self._start("replace", "v0.1.0-148")
+        try:
+            before = self._wait_for("serve v1")
+            time.sleep(0.1)
+            after = self.events.read_text().splitlines()
+            self.assertEqual(after, before)
+            os.kill(int(self.server_pid.read_text()), 0)
+        finally:
+            self._stop(process)

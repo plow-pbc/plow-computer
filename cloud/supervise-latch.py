@@ -26,6 +26,8 @@ def run() -> int:
             try:
                 server.wait(timeout=INTERVAL)
             except subprocess.TimeoutExpired:
+                if os.environ.get("LATCH_VERSION"):
+                    continue
                 update = subprocess.run(["timeout", "900", "latch", "update"], check=False)
                 if update.returncode != 0:
                     message = f"latch supervisor: update failed with exit {update.returncode}"

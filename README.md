@@ -14,7 +14,8 @@ failure, boot logs the error and starts serving with the installed Latch.
 While the host runs, its supervisor runs the same update hourly. An unchanged
 or failed update leaves the server process alone. A successful update stops the
 foreground server as part of installation, and the supervisor relaunches it
-from the newly installed binary.
+from the newly installed binary. A nonempty `LATCH_VERSION` pin disables
+periodic updates.
 
 Latch lives in `/opt/latch/bin`, owned by `latch` and first on serve's PATH.
 `/usr/local/bin/latch` links to it, so non-login SSH and the host rebuild's stop
