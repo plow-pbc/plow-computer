@@ -11,11 +11,10 @@ checksums and installs its pinned helpers and only the browser engines already
 present. Unchanged Camoufox/gog pins are reused; changed pins are downloaded.
 The update attempt is capped at 15 minutes to allow an engine download. On
 failure, boot logs the error and starts serving with the installed Latch.
-While the host runs, its supervisor checks hourly from an isolated client-only
-staging folder. An unchanged or failed staged update leaves the server alone.
-After a staged upgrade succeeds, the supervisor promotes that signed binary,
-installs its pinned host helpers, and restarts the server. If promotion fails,
-it restores the prior binary and keeps or relaunches the prior server.
+While the host runs, its supervisor runs the same update hourly. An unchanged
+or failed update leaves the server process alone. A successful update stops the
+foreground server as part of installation, and the supervisor relaunches it
+from the newly installed binary.
 
 Latch lives in `/opt/latch/bin`, owned by `latch` and first on serve's PATH.
 `/usr/local/bin/latch` links to it, so non-login SSH and the host rebuild's stop
