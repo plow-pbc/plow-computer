@@ -14,8 +14,10 @@ PROGRAM = Path(os.environ.get("LATCH_PROGRAM", "/opt/latch/bin/latch"))
 STATE = Path(os.environ.get("LATCH_STATE_DIR", "/home/latch/.latch"))
 STAGE = Path(os.environ.get("LATCH_UPDATE_STAGE", "/opt/latch/update"))
 INTERVAL = float(os.environ.get("LATCH_UPDATE_INTERVAL_SECONDS", "3600"))
-UPDATE_TIMEOUT = "900"
+STOP_TIMEOUT = float(os.environ.get("LATCH_STOP_TIMEOUT_SECONDS", "10"))
+UPDATE_TIMEOUT = 900
 server: subprocess.Popen[bytes] | None = None
+updating: subprocess.Popen[str] | None = None
 stopping = False
 
 
@@ -31,15 +33,30 @@ def atomic_copy(source: Path, destination: Path) -> None:
 
 
 def update(program: Path, state: Path, tag: str | None = None) -> dict | None:
-    command = ["timeout", UPDATE_TIMEOUT, str(program), "--state-dir", str(state), "update"]
+    global updating
+    command = [str(program), "--state-dir", str(state), "update"]
     if tag:
         command.append(tag)
-    completed = subprocess.run(command, capture_output=True, text=True, check=False)
-    if completed.returncode != 0:
-        say(f"update failed with exit {completed.returncode}; keeping the installed server")
+    updating = subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        stdout, _stderr = updating.communicate(timeout=UPDATE_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        say("update exceeded 900 seconds; keeping the installed server")
+        os.killpg(updating.pid, signal.SIGTERM)
+        stdout, _stderr = updating.communicate()
+    returncode = updating.returncode
+    updating = None
+    if returncode != 0:
+        say(f"update failed with exit {returncode}; keeping the installed server")
         return None
     try:
-        return json.loads(completed.stdout)
+        return json.loads(stdout)
     except json.JSONDecodeError:
         say("update returned invalid JSON; keeping the installed server")
         return None
@@ -81,6 +98,11 @@ def forward_signal(signum: int, _frame: object) -> None:
     stopping = True
     if server is not None and server.poll() is None:
         server.send_signal(signum)
+    if updating is not None and updating.poll() is None:
+        try:
+            os.killpg(updating.pid, signum)
+        except ProcessLookupError:
+            pass
 
 
 def run() -> int:
@@ -97,7 +119,11 @@ def run() -> int:
                 if result == "promoted":
                     if server.poll() is None:
                         server.terminate()
-                        server.wait(timeout=10)
+                        try:
+                            server.wait(timeout=STOP_TIMEOUT)
+                        except subprocess.TimeoutExpired:
+                            say("promoted release is ready, but the prior server is still running")
+                            continue
                     break
                 if result == "restored" and server.poll() is not None:
                     break

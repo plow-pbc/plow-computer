@@ -45,8 +45,12 @@ done
 case "$action" in
     serve)
         printf 'serve {version} %s\\n' "$$" >> "$EVENTS"
-        trap 'exit 0' TERM INT
-        while :; do sleep 1; done
+        if [ "$SCENARIO" = stubborn ] && [ "{version}" = v1 ]; then
+            trap 'printf "ignored TERM\\n" >> "$EVENTS"; trap "exit 0" TERM' TERM
+        else
+            trap 'exit 0' TERM INT
+        fi
+        while :; do sleep 0.05; done
         ;;
     update)
         if [ "$state" = "$STAGE_STATE" ]; then
@@ -59,7 +63,11 @@ case "$action" in
             case "$SCENARIO" in
                 unchanged) printf '{{"updated":false}}\\n' ;;
                 failed) exit 7 ;;
-                successful|promotion_failed)
+                slow)
+                    sleep 1
+                    printf '{{"updated":false}}\\n'
+                    ;;
+                successful|promotion_failed|stubborn)
                     cp "$NEXT_LATCH" "$0.next"
                     chmod 755 "$0.next"
                     mv "$0.next" "$0"
@@ -90,7 +98,9 @@ esac
                 "LATCH_STATE_DIR": str(self.state),
                 "LATCH_UPDATE_STAGE": str(self.stage),
                 "LATCH_UPDATE_INTERVAL_SECONDS": "0.05",
+                "LATCH_STOP_TIMEOUT_SECONDS": "0.1",
             },
+            stderr=subprocess.PIPE,
             text=True,
         )
 
@@ -106,6 +116,7 @@ esac
     def _stop(self, process: subprocess.Popen[str]) -> None:
         process.terminate()
         process.wait(timeout=5)
+        process.stderr.close()
 
     def test_unchanged_update_keeps_the_running_server(self) -> None:
         process = self._start("unchanged")
@@ -159,3 +170,24 @@ esac
             self.assertIn("serve v1", self.live.read_text())
         finally:
             self._stop(process)
+
+    def test_unresponsive_server_keeps_serving_after_a_promotion(self) -> None:
+        process = self._start("stubborn")
+        try:
+            lines = self._wait_for("ignored TERM")
+            errors = [process.stderr.readline(), process.stderr.readline()]
+            self.assertIn("still running", "".join(errors))
+            self.assertIsNone(process.poll())
+            self.assertEqual(
+                [line.split()[1] for line in lines if line.startswith("serve")],
+                ["v1"],
+            )
+        finally:
+            self._stop(process)
+
+    def test_shutdown_interrupts_an_update(self) -> None:
+        process = self._start("slow")
+        self._wait_for("stage slow")
+        started = time.monotonic()
+        self._stop(process)
+        self.assertLess(time.monotonic() - started, 0.5)
